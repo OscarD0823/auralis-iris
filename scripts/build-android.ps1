@@ -43,7 +43,7 @@ try {
     $bootClassPath = (Join-Path $BuildTools 'core-lambda-stubs.jar') + ';' + $AndroidJar
 
     Invoke-BuildTool $aapt @('compile', '--dir', $res, '-o', $compiled)
-    Invoke-BuildTool $aapt @('link', '--manifest', $manifest, '--version-code', '5', '--version-name', $version,
+    Invoke-BuildTool $aapt @('link', '--manifest', $manifest, '--version-code', '6', '--version-name', $version,
         '-I', $AndroidJar, '-R', $compiled, '-o', $unsigned)
     Invoke-BuildTool (Join-Path $JdkHome 'bin/javac.exe') (@('-encoding', 'UTF-8', '-source', '8', '-target', '8',
         '-bootclasspath', $bootClassPath, '-d', $classes) + $sources)

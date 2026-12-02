@@ -35,14 +35,16 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
 
 public final class MainActivity extends Activity {
     private static final String HOST = "iris.auralis.invalid";
     private static final String HOME = "https://" + HOST + "/";
-    private static final int PICK_PHOTOS = 1;
+    private static final int PICK_FILES = 1;
     private static final int CAPTURE = 2;
     private static final int SAVE_FILE = 3;
     private static final int CAMERA_PERMISSION = 4;
@@ -50,6 +52,8 @@ public final class MainActivity extends Activity {
     private static final int GRANT_FILE = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
     private static final long MAX_EXPORT = 512L * 1024 * 1024;
     private static final Map<String, String> ASSET_HEADERS = new HashMap<>();
+    private static final Pattern ASSET_PATH = Pattern.compile(
+            "(?:vendor/(?:pdfjs/(?:cmaps/|decoders/|standard_fonts/)?)?)?[a-zA-Z0-9_.-]+");
 
     static {
         ASSET_HEADERS.put("Content-Security-Policy", "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; "
@@ -59,6 +63,7 @@ public final class MainActivity extends Activity {
     }
 
     private final ExecutorService files = Executors.newSingleThreadExecutor();
+    private final SharedDocuments shared = new SharedDocuments(this);
     private WebView web;
     private ValueCallback<Uri[]> picker;
     private File cameraFile;
@@ -116,6 +121,13 @@ public final class MainActivity extends Activity {
                 if (path != null && path.startsWith("/__iris_lan/")) {
                     return request.isForMainFrame() ? LanProxy.message(403, "Solicitud bloqueada.") : LanProxy.fetch(MainActivity.this, request);
                 }
+                if (path != null && path.startsWith("/__iris_import/")) {
+                    List<String> segments = url.getPathSegments();
+                    if (request.isForMainFrame() || !"GET".equals(request.getMethod()) || segments.size() != 2) {
+                        return LanProxy.message(403, "Solicitud bloqueada.");
+                    }
+                    return shared.open(segments.get(1));
+                }
                 return localAsset(url);
             }
         });
@@ -130,7 +142,11 @@ public final class MainActivity extends Activity {
                     if (cameraAllowed()) takePhoto();
                     else requestPermissions(new String[]{Manifest.permission.CAMERA}, CAMERA_PERMISSION);
                 } else {
-                    chooseImages(params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                    boolean pdf = false;
+                    for (String type : params.getAcceptTypes()) {
+                        if (type != null && (type.contains("application/pdf") || type.contains(".pdf"))) pdf = true;
+                    }
+                    chooseFiles(params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE, pdf);
                 }
                 return true;
             }
@@ -157,6 +173,23 @@ public final class MainActivity extends Activity {
         container.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(container);
         web.loadUrl(HOME);
+        receiveShare(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        receiveShare(intent);
+    }
+
+    private void receiveShare(Intent intent) {
+        if (!SharedDocuments.isShare(intent)) return;
+        setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN));
+        files.execute(() -> {
+            shared.receive(intent);
+            runOnUiThread(() -> {
+                if (!isDestroyed()) web.evaluateJavascript("dispatchEvent(new Event('iris-android-import'))", null);
+            });
+        });
     }
 
     private static boolean isHome(Uri url) {
@@ -166,17 +199,21 @@ public final class MainActivity extends Activity {
     private WebResourceResponse localAsset(Uri url) {
         String path = url.getPath();
         String asset = path == null || path.length() <= 1 ? "index.html" : path.substring(1);
-        if (!asset.matches("(?:vendor/)?[a-zA-Z0-9_.-]+") || asset.contains("..")) {
+        if (!ASSET_PATH.matcher(asset).matches() || asset.contains("..")) {
             return LanProxy.message(404, "Archivo no encontrado.");
         }
         String mime;
         switch (asset.substring(asset.lastIndexOf('.') + 1)) {
             case "html": mime = "text/html"; break;
-            case "js": mime = "text/javascript"; break;
+            case "js":
+            case "mjs": mime = "text/javascript"; break;
             case "css": mime = "text/css"; break;
             case "svg": mime = "image/svg+xml"; break;
             case "png": mime = "image/png"; break;
             case "webmanifest": mime = "application/manifest+json"; break;
+            case "bcmap":
+            case "pfb":
+            case "ttf": mime = "application/octet-stream"; break;
             default: mime = "text/plain";
         }
         try {
@@ -203,20 +240,21 @@ public final class MainActivity extends Activity {
         } catch (IOException | RuntimeException e) {
             IrisFiles.discard(cameraFile);
             cameraFile = null;
-            chooseImages(false);
+            chooseFiles(false, false);
         }
     }
 
-    private void chooseImages(boolean multiple) {
+    private void chooseFiles(boolean multiple, boolean includePdf) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.setType("image/*");
+        intent.setType(includePdf ? "*/*" : "image/*");
+        if (includePdf) intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/pdf", "image/*"});
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple);
         try {
-            startActivityForResult(intent, PICK_PHOTOS);
+            startActivityForResult(intent, PICK_FILES);
         } catch (RuntimeException e) {
             finishPicker(null);
-            Toast.makeText(this, "No se pudo abrir el selector de fotos.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "No se pudo abrir el selector de archivos.", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -254,18 +292,18 @@ public final class MainActivity extends Activity {
                 IrisFiles.discard(photo);
                 finishPicker(null);
             }
-        } else if (code == PICK_PHOTOS) {
-            ArrayList<Uri> photos = new ArrayList<>();
+        } else if (code == PICK_FILES) {
+            ArrayList<Uri> picked = new ArrayList<>();
             if (result == RESULT_OK && data != null) {
                 ClipData selected = data.getClipData();
                 if (selected != null) {
                     for (int i = 0; i < selected.getItemCount(); i++) {
                         Uri uri = selected.getItemAt(i).getUri();
-                        if (uri != null && "content".equals(uri.getScheme())) photos.add(uri);
+                        if (uri != null && "content".equals(uri.getScheme())) picked.add(uri);
                     }
-                } else if (data.getData() != null && "content".equals(data.getData().getScheme())) photos.add(data.getData());
+                } else if (data.getData() != null && "content".equals(data.getData().getScheme())) picked.add(data.getData());
             }
-            finishPicker(photos.isEmpty() ? null : photos.toArray(new Uri[0]));
+            finishPicker(picked.isEmpty() ? null : picked.toArray(new Uri[0]));
         } else if (code == SAVE_FILE && saving != null) {
             Uri destination = result == RESULT_OK && data != null ? data.getData() : null;
             if (destination == null) finishSave("cancelled");
@@ -334,6 +372,10 @@ public final class MainActivity extends Activity {
     }
 
     private final class Bridge {
+        @JavascriptInterface public String takeImports() { return shared.take(); }
+
+        @JavascriptInterface public void finishImports() { shared.finish(); }
+
         @JavascriptInterface public String startFile(String name) {
             try {
                 return IrisFiles.id(IrisFiles.create(MainActivity.this, name));
@@ -367,7 +409,8 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        web.evaluateJavascript("(() => { const d = document.querySelector('dialog[open]'); if (d) d.close(); return !!d; })()",
+        web.evaluateJavascript("(() => { const dialog = document.querySelector('dialog[open]');"
+                        + " if (dialog) { dialog.close(); return true; } return window.irisBack?.() ?? false; })()",
                 result -> { if (!"true".equals(result)) finish(); });
     }
 

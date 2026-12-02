@@ -3,6 +3,8 @@ import { openLibrary, readScans, saveScan, deleteScan } from "./store.js";
 import { setupPair } from "./pair.js";
 import { exportImages, exportPdf } from "./export.js";
 import { android, exportAndroidFile } from "./android.js";
+import { importedPdf, importedTitle, importKind, isPdfOnly } from "./documents.js";
+import { pdfCover, setupPdfPreview } from "./pdf-preview.js";
 
 const $ = (selector) => document.querySelector(selector);
 const pageDialog = $("#page-dialog");
@@ -10,9 +12,15 @@ const cameraDialog = $("#camera-dialog");
 const video = $("#camera-video");
 const nameInput = $("#doc-name");
 const pagesList = $("#pages");
+const libraryView = $("#library-view");
+const editorView = $("#editor-view");
+const librarySearch = $("#library-search");
+const importDialog = $("#import-dialog");
+const documentFiles = $("#document-files");
 const dateFormat = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short" });
 const sizeFormat = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 1 });
 const thumbURLs = new Map();
+const coverURLs = new Map();
 const connectLabel = android ? "Conectar dispositivos" : "Conectar celular";
 
 function emptyScan() {
@@ -31,9 +39,12 @@ let busy = false;
 let queue = Promise.resolve();
 let installPrompt;
 let exportController;
+let libraryScroll = 0;
+let importedReady = false;
 
 const library = openLibrary();
 const pairing = setupPair({ receive: receiveFile, onChange: connectionChanged });
+const openPdfPreview = setupPdfPreview();
 
 function notice(message, error = false) {
   const status = $("#status");
@@ -60,6 +71,7 @@ function foreground(work) {
     } finally {
       busy = false;
       setControls();
+      importAndroidShares();
     }
   };
 }
@@ -107,6 +119,24 @@ function selectScan(scan) {
   render(changed);
 }
 
+function showLibrary(resetScroll = false) {
+  editorView.hidden = true;
+  libraryView.hidden = false;
+  renderLibrary();
+  $("#library-title").focus({ preventScroll: true });
+  window.scrollTo(0, resetScroll ? 0 : libraryScroll);
+}
+
+function showEditor(scroll = true) {
+  if (!libraryView.hidden) libraryScroll = window.scrollY;
+  libraryView.hidden = true;
+  editorView.hidden = false;
+  if (scroll) {
+    $("#back-library").focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+}
+
 async function reloadLibrary() {
   scans = (await readScans(await library)).sort((a, b) => b.updated - a.updated);
 }
@@ -128,61 +158,101 @@ async function commit(scan, select = true) {
   await libraryWrite(async () => saveScan(await library, stored, scan.revision));
   scans = [stored, ...scans.filter((item) => item.id !== stored.id)];
   if (select) selectScan(stored);
-  else renderLibrary();
   return stored;
 }
 
-function isReceivedPdf(scan) {
-  return Boolean(scan.pdf && !scan.pages.length && !scan.pdfStale);
+function pdfKind(scan) {
+  return scan.imported ? "PDF importado" : "PDF recibido";
 }
 
 function changeDraft(scan, changes) {
-  return { ...scan, ...changes, pdfStale: Boolean(scan.pdf) && !isReceivedPdf(scan) };
+  return { ...scan, ...changes, pdfStale: Boolean(scan.pdf) && !isPdfOnly(scan) };
+}
+
+function searchable(value) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es");
+}
+
+function releaseThumbnails(cache, live) {
+  for (const [id, saved] of cache) {
+    if (!live.has(id)) {
+      URL.revokeObjectURL(saved.url);
+      cache.delete(id);
+    }
+  }
+}
+
+function thumbnail(cache, id, blob) {
+  let saved = cache.get(id);
+  if (saved?.blob !== blob) {
+    if (saved) URL.revokeObjectURL(saved.url);
+    saved = { blob, url: URL.createObjectURL(blob) };
+    cache.set(id, saved);
+  }
+  const image = create("img");
+  image.alt = "";
+  image.loading = "lazy";
+  image.decoding = "async";
+  image.src = saved.url;
+  return image;
 }
 
 function renderLibrary() {
+  const existing = new Set(scans.map((scan) => scan.id));
+  releaseThumbnails(coverURLs, existing);
+  if (libraryView.hidden) return;
+  const query = searchable(librarySearch.value.trim());
+  const visible = query ? scans.filter((scan) => searchable(scan.title).includes(query)) : scans;
   const list = $("#library");
-  list.replaceChildren();
-  $("#library-empty").hidden = scans.length > 0;
-  for (const scan of scans) {
+  const fragment = document.createDocumentFragment();
+  const count = scans.length + (scans.length === 1 ? " documento" : " documentos");
+  $("#library-count").textContent = query ? visible.length + " de " + count : count;
+  $("#library-search-field").hidden = !scans.length && !query;
+  $("#library-empty").hidden = visible.length > 0;
+  $("#library-empty-title").textContent = query ? "No hay coincidencias" : "Tu biblioteca está vacía";
+  $("#library-empty-help").textContent = query ? "Prueba con otro nombre." : "Crea un escaneo o importa tus archivos guardados.";
+  for (const scan of visible) {
     const item = create("li");
     const entry = create("button", "library-entry");
     entry.type = "button";
     entry.disabled = busy;
-    if (scan.id === current.id) entry.setAttribute("aria-current", "true");
-    const info = scan.pages.length ? pageText(scan.pages.length) : (isReceivedPdf(scan) ? "PDF recibido" : "Sin páginas");
-    entry.append(create("strong", "", scan.title), create("span", "", info + " · " + dateFormat.format(scan.updated)));
-    entry.addEventListener("click", foreground(() => serialized(() => selectScan(scans.find((item) => item.id === scan.id) ?? scan))));
+    const cover = create("span", "library-cover");
+    cover.setAttribute("aria-hidden", "true");
+    const blob = scan.pages[0]?.thumb ?? scan.pages[0]?.blob ?? scan.pdfThumb;
+    if (blob) cover.append(thumbnail(coverURLs, scan.id, blob));
+    else cover.dataset.placeholder = scan.pdf ? "PDF" : "IRIS";
+    if (scan.pdf && blob) cover.append(create("span", "library-card-type", "PDF"));
+    const details = create("span", "library-details");
+    const pages = scan.pages.length || scan.pdfPages;
+    const info = pages ? pageText(pages) : (isPdfOnly(scan) ? pdfKind(scan) : "Sin páginas");
+    details.append(create("strong", "", scan.title), create("span", "", info + " · " + dateFormat.format(scan.updated)));
+    entry.append(cover, details);
+    entry.addEventListener("click", () => {
+      if (busy) return;
+      serialized(() => {
+        const selected = scans.find((item) => item.id === scan.id);
+        if (!selected) return;
+        selectScan(selected);
+        notice("");
+        showEditor();
+        if (isPdfOnly(selected)) void openPdfPreview(selected);
+      }).catch((error) => notice(error.message, true));
+    });
     item.append(entry);
-    list.append(item);
+    fragment.append(item);
   }
+  list.replaceChildren(fragment);
 }
 
 function renderPages() {
-  const liveIDs = new Set(current.pages.map((page) => page.id));
-  for (const [id, saved] of thumbURLs) {
-    if (!liveIDs.has(id)) {
-      URL.revokeObjectURL(saved.url);
-      thumbURLs.delete(id);
-    }
-  }
+  releaseThumbnails(thumbURLs, new Set(current.pages.map((page) => page.id)));
   pagesList.replaceChildren();
   current.pages.forEach((page, index) => {
     const item = create("li", "page-card");
     const adjust = create("button", "page-thumb");
     adjust.type = "button";
     adjust.setAttribute("aria-label", "Ajustar página " + (index + 1));
-    const image = create("img");
-    image.alt = "";
-    image.loading = "lazy";
-    const blob = page.thumb ?? page.blob;
-    let saved = thumbURLs.get(page.id);
-    if (saved?.blob !== blob) {
-      if (saved) URL.revokeObjectURL(saved.url);
-      saved = { blob, url: URL.createObjectURL(blob) };
-      thumbURLs.set(page.id, saved);
-    }
-    image.src = saved.url;
+    const image = thumbnail(thumbURLs, page.id, page.thumb ?? page.blob);
     adjust.append(image, create("span", "", "Página " + (index + 1)));
     adjust.addEventListener("click", () => openPage(page.id).catch((error) => notice(error.message, true)));
     const actions = create("div", "page-actions");
@@ -199,15 +269,18 @@ function renderPages() {
 }
 
 function setControls() {
-  const pdfOnly = isReceivedPdf(current);
+  const pdfOnly = isPdfOnly(current);
   const count = current.pages.length;
   $("#take-photo").disabled = busy || count >= MAX_PAGES;
   $("#import").disabled = busy || count >= MAX_PAGES;
   $("#generate").disabled = busy || count === 0;
   $("#new-doc").disabled = busy;
+  $("#import-documents").disabled = busy;
+  $("#back-library").disabled = busy;
   $("#download-images").disabled = busy || count === 0;
   $("#delete-doc").disabled = busy;
   $("#download").disabled = busy;
+  $("#open-pdf").disabled = busy;
   $("#share").disabled = busy;
   $("#send-pdf").disabled = busy;
   $("#send-pdf").hidden = !connected;
@@ -221,9 +294,11 @@ function setControls() {
 }
 
 function render(updateTitle = false) {
-  const pdfOnly = isReceivedPdf(current);
+  const pdfOnly = isPdfOnly(current);
   if (updateTitle || document.activeElement !== nameInput) nameInput.value = current.updated ? current.title : "";
-  $("#page-count").textContent = pdfOnly ? "PDF recibido" : pageText(current.pages.length);
+  $("#page-count").textContent = pdfOnly
+    ? (current.pdfPages ? pageText(current.pdfPages) : pdfKind(current))
+    : pageText(current.pages.length);
   $("#profile").value = current.profile;
   $("#capture-actions").hidden = pdfOnly;
   $("#capture-help").hidden = pdfOnly;
@@ -254,7 +329,7 @@ function changePage(id, offset) {
 }
 
 function writableScan() {
-  return isReceivedPdf(current) ? emptyScan() : current;
+  return isPdfOnly(current) ? emptyScan() : current;
 }
 
 async function addFiles(files) {
@@ -299,13 +374,90 @@ async function addFiles(files) {
   }
 }
 
+async function importDocuments(inputs, readFile = (file) => file, rejected = 0) {
+  if (!inputs.length && !rejected) return;
+  librarySearch.value = "";
+  showLibrary(true);
+  let saved = 0;
+  let title;
+  let pages = [];
+  let failure = rejected ? "Android no pudo leer algún archivo compartido." : "";
+
+  async function save(scan) {
+    await serialized(() => commit({ ...emptyScan(), imported: true, ...scan }, false));
+    saved++;
+  }
+
+  function skip(count, error) {
+    rejected += count;
+    failure ||= error.name === "QuotaExceededError" ? "El dispositivo se quedó sin espacio." : error.message;
+  }
+
+  async function saveImages() {
+    if (!pages.length) return;
+    const group = pages;
+    pages = [];
+    try {
+      await save({ title, pages: group });
+    } catch (error) {
+      skip(group.length, error);
+    }
+  }
+
+  for (const [index, input] of inputs.entries()) {
+    notice("Importando archivo " + (index + 1) + " de " + inputs.length + "…");
+    try {
+      const kind = importKind(input);
+      if (!kind) throw new Error("Elige archivos PDF o imágenes compatibles.");
+      const file = await readFile(input);
+      if (kind === "pdf") {
+        const pdf = await importedPdf(file);
+        await save({ title: importedTitle(file.name), pdf, ...await pdfCover(pdf) });
+      } else {
+        const page = await makePage(file, newId(), fullFrame());
+        if (!pages.length) title = importedTitle(file.name);
+        pages.push(page);
+        if (pages.length === MAX_PAGES) await saveImages();
+      }
+    } catch (error) {
+      skip(1, error);
+    }
+  }
+  await saveImages();
+  renderLibrary();
+  if (saved) navigator.storage?.persist?.().catch(() => {});
+  const summary = saved === 1 ? "1 documento importado." : saved + " documentos importados.";
+  const skipped = rejected === 1 ? "1 archivo omitido." : rejected + " archivos omitidos.";
+  notice(rejected ? [summary, skipped, failure].filter(Boolean).join(" ") : summary, Boolean(rejected));
+}
+
+function importAndroidShares() {
+  if (!android || !importedReady || busy || document.querySelector("dialog[open]")) return;
+  const batch = android.takeImports();
+  if (!batch) return;
+  const { entries, skipped } = JSON.parse(batch);
+  void foreground(async () => {
+    try {
+      await importDocuments(entries, async ({ id, name, type }) => {
+        const response = await fetch("./__iris_import/" + encodeURIComponent(id), { signal: AbortSignal.timeout(30_000) });
+        if (!response.ok) throw new Error("No se pudo leer el archivo compartido.");
+        return new File([await response.blob()], name, { type });
+      }, skipped);
+    } finally {
+      android.finishImports();
+    }
+  })();
+}
+
 async function receiveFile(blob, title, id, quad) {
+  const cover = blob.type === "application/pdf" ? await pdfCover(blob) : {};
   return serialized(async () => {
     if (scans.some((scan) => scan.id === id || scan.pages.some((page) => page.id === id))) return;
     if (blob.type === "application/pdf") {
-      const scan = { ...emptyScan(), id, title: displayTitle(title), pdf: blob };
+      const scan = { ...emptyScan(), id, title: displayTitle(title), pdf: blob, ...cover };
       await commit(scan, false);
-      notice("PDF recibido. Ábrelo desde la biblioteca.");
+      renderLibrary();
+      notice("PDF recibido. Ábrelo desde Mis documentos.");
       return;
     }
     const page = await makePage(blob, id, quad);
@@ -326,7 +478,7 @@ function connectionChanged(online, isGuest) {
   banner.hidden = !online;
   banner.textContent = isGuest
     ? "Cámara vinculada. Cada foto se guarda aquí y se envía al otro dispositivo."
-    : "Dispositivo vinculado. Las páginas recibidas se guardan en el documento abierto.";
+    : "Dispositivo vinculado. Las páginas recibidas aparecerán en Mis documentos.";
   setControls();
 }
 
@@ -494,9 +646,27 @@ for (const id of ["#camera-file", "#image-files"]) {
   }));
 }
 
+librarySearch.addEventListener("input", renderLibrary);
+$("#back-library").addEventListener("click", () => showLibrary());
+$("#library-home").addEventListener("click", (event) => {
+  event.preventDefault();
+  if (!busy) showLibrary();
+});
+$("#import-documents").addEventListener("click", () => importDialog.showModal());
+$("#pick-documents").addEventListener("click", () => documentFiles.click());
+documentFiles.addEventListener("change", foreground(async () => {
+  const files = Array.from(documentFiles.files);
+  documentFiles.value = "";
+  if (!files.length) return;
+  importDialog.close();
+  await importDocuments(files);
+}));
+$("#open-pdf").addEventListener("click", () => void openPdfPreview(current));
+
 $("#new-doc").addEventListener("click", foreground(() => serialized(() => {
   selectScan(emptyScan());
   notice("");
+  showEditor();
 })));
 
 $("#delete-doc").addEventListener("click", foreground(() => serialized(async () => {
@@ -504,6 +674,7 @@ $("#delete-doc").addEventListener("click", foreground(() => serialized(async () 
   await libraryWrite(async () => deleteScan(await library, current));
   scans = scans.filter((item) => item.id !== current.id);
   selectScan(scans[0] ?? emptyScan());
+  showLibrary();
   notice("Documento eliminado.");
 })));
 
@@ -645,7 +816,19 @@ $("#install").addEventListener("click", async () => {
   } else $("#install-dialog").showModal();
 });
 if (android || matchMedia("(display-mode: standalone)").matches || navigator.standalone) $("#install").hidden = true;
-if (android) $("#pair span").textContent = connectLabel;
+if (android) {
+  $("#pair span").textContent = connectLabel;
+  $("#import-android-help").hidden = false;
+  $("#import-web-help").hidden = true;
+  window.irisBack = () => {
+    if (busy) return true;
+    if (editorView.hidden) return false;
+    showLibrary();
+    return true;
+  };
+  window.addEventListener("iris-android-import", importAndroidShares);
+  document.querySelectorAll("dialog").forEach((dialog) => dialog.addEventListener("close", importAndroidShares));
+}
 if (!android && isSecureContext && "serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
 
 serialized(async () => {
@@ -657,4 +840,6 @@ serialized(async () => {
     // Fall back to the most recent scan.
   }
   selectScan(scans.find((scan) => scan.id === saved) ?? scans[0] ?? current);
+  importedReady = true;
+  importAndroidShares();
 }).catch(() => notice("El navegador bloqueó la biblioteca local. Habilita el almacenamiento para poder escanear.", true));

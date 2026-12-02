@@ -16,7 +16,7 @@
 <body>
   <header class="topbar">
     <div class="frame topbar-inner">
-      <a class="brand" href="./" aria-label="Inicio de Auralis Iris"><img src="./iris.svg" alt="" width="40" height="40"><span>Auralis <strong>Iris</strong></span><span class="beta">BETA</span></a>
+      <a class="brand" id="library-home" href="./" aria-label="Mis documentos de Auralis Iris"><img src="./iris.svg" alt="" width="40" height="40"><span>Auralis <strong>Iris</strong></span><span class="beta">BETA</span></a>
       <nav aria-label="Acciones de la aplicación">
         <button id="install" type="button" class="top-link">Instalar</button>
         <button id="pair" type="button" class="top-button">
@@ -27,24 +27,34 @@
     </div>
   </header>
   <main class="frame">
-    <section class="hero" aria-labelledby="heading">
-      <p class="kicker"><span></span> AURALIS · DOCUMENTOS</p>
-      <h1 id="heading">De una foto a un PDF.</h1>
-      <p>Escanea varias páginas, ajusta sus bordes y guárdalas en un solo archivo. Tus documentos quedan en este dispositivo.</p>
-    </section>
     <p id="connection-banner" class="connection-banner" hidden></p>
-    <div class="workspace">
-      <aside class="library panel" aria-labelledby="library-title">
-        <div class="panel-heading">
-          <div><span class="eyebrow">GUARDADOS EN ESTE DISPOSITIVO</span><h2 id="library-title">Biblioteca</h2></div>
-          <button id="new-doc" type="button" class="outline small" aria-label="Crear un documento nuevo">+ Nuevo</button>
+    <p id="status" class="status" role="status" aria-live="polite" hidden></p>
+    <section id="library-view" class="library-view" aria-labelledby="library-title">
+      <div class="library-heading">
+        <div>
+          <h1 id="library-title" tabindex="-1">Mis documentos</h1>
+          <p class="muted small-text" id="library-count" aria-live="polite"></p>
         </div>
-        <ul id="library" class="library-list"></ul>
-        <p id="library-empty" class="muted small-text">Tus escaneos aparecerán aquí cuando agregues la primera foto.</p>
-      </aside>
-      <section class="editor panel" aria-labelledby="editor-title">
+        <div class="actions library-actions">
+          <button id="new-doc" type="button" class="primary">Nuevo escaneo</button>
+          <button id="import-documents" type="button" class="outline">Importar de CamScanner</button>
+        </div>
+      </div>
+      <label id="library-search-field" class="field library-search" for="library-search" hidden>
+        <span>Buscar documentos</span>
+        <input id="library-search" type="search" placeholder="Buscar por nombre" autocomplete="off">
+      </label>
+      <ul id="library" class="library-list"></ul>
+      <div id="library-empty" class="library-empty" hidden>
+        <strong id="library-empty-title"></strong>
+        <p id="library-empty-help" class="muted small-text"></p>
+      </div>
+    </section>
+    <section id="editor-view" class="editor-view" aria-labelledby="editor-title" hidden>
+      <button id="back-library" type="button" class="text-button">← Mis documentos</button>
+      <div class="editor panel">
         <div class="panel-heading">
-          <div><span class="eyebrow">MESA DE ESCANEO</span><h2 id="editor-title">Documento</h2></div>
+          <h1 id="editor-title">Documento</h1>
           <span id="page-count" class="pill">0 páginas</span>
         </div>
         <label class="field title-field" for="doc-name"><span>Nombre del documento</span>
@@ -90,6 +100,7 @@
         <div id="pdf-result" class="pdf-result" hidden>
           <div><strong id="pdf-label">PDF guardado</strong><span id="pdf-size" class="muted"></span></div>
           <div class="actions">
+            <button id="open-pdf" type="button" class="outline small">Ver PDF</button>
             <button id="download" type="button" class="outline small">Descargar</button>
             <button id="share" type="button" class="outline small">Compartir archivo</button>
             <button id="send-pdf" type="button" class="outline small" hidden>Enviar al otro dispositivo</button>
@@ -100,16 +111,36 @@
           <button id="delete-doc" type="button" class="text-button danger" hidden>Eliminar documento</button>
           <span class="muted small-text">Guardado local</span>
         </div>
-      </section>
-    </div>
-    <p id="status" class="status" role="status" aria-live="polite" hidden></p>
+      </div>
+    </section>
     <footer class="footer">
-      <span>Auralis Iris · 0.1.0-beta.5</span>
-      <a href="https://github.com/OscarD0823/auralis-iris/releases/tag/v0.1.0-beta.5">Descargar APK para Android</a>
-      <a href="https://github.com/OscarD0823/auralis-iris/releases/tag/v0.1.0-beta.4">Descargar para Windows</a>
+      <span>Auralis Iris · 0.1.0-beta.6</span>
+      <a href="https://github.com/OscarD0823/auralis-iris/releases/download/v0.1.0-beta.6/Auralis-Iris-0.1.0-beta.6-android.apk">Descargar APK para Android</a>
+      <a href="https://github.com/OscarD0823/auralis-iris/releases/download/v0.1.0-beta.6/Auralis-Iris-0.1.0-beta.6-windows-x64.zip">Descargar para Windows</a>
       <a href="https://github.com/OscarD0823/auralis-iris">Código en GitHub</a>
     </footer>
   </main>
+  <dialog id="import-dialog" aria-labelledby="import-title" aria-describedby="import-help">
+    <div class="dialog-heading"><h2 id="import-title">Importar de CamScanner</h2><button type="button" class="icon-button" data-close aria-label="Cerrar">×</button></div>
+    <p id="import-android-help" hidden>En CamScanner, abre el documento, elige <strong>Compartir como PDF</strong> o <strong>Imagen</strong> y selecciona <strong>Auralis Iris</strong> en el menú de Android.</p>
+    <p id="import-web-help">Exporta tus escaneos desde CamScanner como PDF o imágenes y guárdalos en el dispositivo.</p>
+    <p id="import-help">Puedes seleccionar varios archivos guardados. Cada PDF queda como un documento. Las imágenes de una selección se agrupan en un escaneo editable.</p>
+    <p class="muted small-text">Hasta 40 MB por archivo.</p>
+    <div class="actions dialog-actions">
+      <button id="pick-documents" type="button" class="primary">Elegir archivos</button>
+      <input id="document-files" type="file" accept="application/pdf,.pdf,image/*" multiple hidden>
+    </div>
+  </dialog>
+  <dialog id="pdf-dialog" class="pdf-dialog" aria-labelledby="pdf-view-title">
+    <div class="dialog-heading"><h2 id="pdf-view-title"></h2><button type="button" class="icon-button" data-close aria-label="Cerrar">×</button></div>
+    <div class="pdf-viewport"><img id="pdf-preview-image" alt="" hidden></div>
+    <p id="pdf-view-status" class="muted small-text" role="status"></p>
+    <div id="pdf-navigation" class="pdf-navigation" hidden>
+      <button id="pdf-previous" type="button" class="outline small">Anterior</button>
+      <span id="pdf-position" role="status"></span>
+      <button id="pdf-next" type="button" class="outline small">Siguiente</button>
+    </div>
+  </dialog>
   <dialog id="page-dialog" aria-labelledby="page-title">
     <div class="dialog-heading"><h2 id="page-title">Ajustar página</h2><button type="button" class="icon-button" data-close aria-label="Cerrar">×</button></div>
     <p class="muted small-text">Arrastra los cuatro puntos hasta los bordes del papel. También puedes moverlos con las flechas del teclado.</p>
@@ -156,7 +187,7 @@
     <p><strong>Windows</strong> · Usa la opción <em>Instalar esta aplicación</em> de Edge o Chrome. La edición portable abre el escáner y permite conectar el celular con un solo QR.</p>
     <p><strong>Android</strong> · En Chrome, abre el menú y elige <em>Instalar aplicación</em> o <em>Añadir a pantalla de inicio</em>.</p>
     <p><strong>iPhone y iPad</strong> · En Safari, abre <em>Compartir</em> y elige <em>Añadir a pantalla de inicio</em>.</p>
-    <p><a href="https://github.com/OscarD0823/auralis-iris/releases/tag/v0.1.0-beta.4">Descargar la beta para Windows</a></p>
+    <p><a href="https://github.com/OscarD0823/auralis-iris/releases/tag/v0.1.0-beta.6">Descargar la beta para Android o Windows</a></p>
   </dialog>
 </body>
 </html>

@@ -3,19 +3,26 @@
 Escáner de documentos de la familia [Auralis](https://github.com/OscarD0823/auralis). Toma fotos con el celular o el PC, corrige el papel y reúne las páginas en un PDF liviano.
 
 - [Abrir en el navegador](https://oscard0823.github.io/auralis-iris/)
-- [Descargar la beta para Android](https://github.com/OscarD0823/auralis-iris/releases/tag/v0.1.0-beta.5)
-- [Descargar la beta portable para Windows x64](https://github.com/OscarD0823/auralis-iris/releases/tag/v0.1.0-beta.4)
+- [Descargar la beta para Android](https://github.com/OscarD0823/auralis-iris/releases/download/v0.1.0-beta.6/Auralis-Iris-0.1.0-beta.6-android.apk)
+- [Descargar la beta portable para Windows x64](https://github.com/OscarD0823/auralis-iris/releases/download/v0.1.0-beta.6/Auralis-Iris-0.1.0-beta.6-windows-x64.zip)
 
 La APK requiere Android 8 o posterior y Android System WebView actualizado. Incluye el escáner y una biblioteca propia que puedes usar sin conexión. El botón **Descargar** abre el selector de archivos de Android. **Compartir archivo** abre el menú de compartir del sistema.
 
 ## Escanear y volver a usar un documento
 
-1. Abre Iris y elige **Tomar foto** o **Importar fotos**. Al identificar las cuatro esquinas, Iris recorta la hoja y corrige la perspectiva para la miniatura y las descargas. La biblioteca guarda la foto completa para que puedas ajustar el recorte.
+1. Abre Iris, elige **Nuevo escaneo** y pulsa **Tomar foto** o **Importar fotos**. Al identificar las cuatro esquinas, Iris recorta la hoja y corrige la perspectiva para la miniatura y las descargas. La biblioteca guarda la foto completa para que puedas ajustar el recorte.
 2. Pulsa una página para girarla, mover sus esquinas o elegir su acabado. **Detectar bordes** repite la búsqueda y **Marco completo** recupera todo el encuadre. Para hojas de texto impreso, **Blanco y negro** separa la tinta del papel y guarda la imagen con un bit por píxel.
 3. Ordena las páginas y elige **Ligero**, **Equilibrado** o **Nítido**. **Generar PDF** muestra el avance y el tamaño final. Puedes cancelar la exportación y conservar el documento editable.
-4. Abre el documento desde **Biblioteca** para agregar páginas, cambiar los ajustes o volver a descargar el PDF. Si cambias el documento, la biblioteca conserva el PDF anterior hasta que lo actualices.
+4. Abre el documento desde **Mis documentos** para agregar páginas, cambiar los ajustes o volver a descargar el PDF. Si cambias el documento, la biblioteca conserva el PDF anterior hasta que lo actualices.
 
 La optimización ajusta la resolución y la compresión de cada foto antes de incluirla en el PDF. Las páginas conservan sus proporciones y se colocan en A4 vertical u horizontal. Se admiten hasta 60 páginas por documento y hasta 40 MB por archivo importado o enviado. La compresión se aplica a los PDF creados a partir de fotos.
+
+## Importar desde CamScanner
+
+- **Android**. En CamScanner, abre un documento, pulsa **Compartir** y elige **PDF** o **Imagen**. Selecciona **Auralis Iris** en el menú de Android.
+- **Archivos guardados**. En Iris, abre **Mis documentos → Importar de CamScanner → Elegir archivos**. Puedes seleccionar varios PDF o imágenes. Para guardar el PDF desde CamScanner, usa **Compartir como PDF → Guardar en el dispositivo**. [Ayuda de CamScanner](https://www.camscanner.com/faq?category=create-save)
+
+Cada PDF se copia en su propio documento y conserva todas sus páginas. Las imágenes de una selección se agrupan en un escaneo editable y conservan su encuadre. Iris importa los archivos que compartas o selecciones.
 
 ## Usar el celular como cámara del PC
 
@@ -42,9 +49,11 @@ Esta modalidad usa un canal WebRTC cifrado y directo, sin servidor de archivos. 
 
 **Compartir archivo** abre el menú del sistema cuando el navegador admite compartir PDF. Selecciona Bluetooth si aparece. En Windows también puedes descargar el PDF y usar el [asistente de transferencia Bluetooth](https://support.microsoft.com/en-au/windows/hardware/bluetooth/send-and-receive-files-over-bluetooth-in-windows). La cámara vinculada y la recepción automática en la biblioteca funcionan por red local.
 
-## Biblioteca local
+## Mis documentos
 
-Cada navegador guarda sus propias páginas editables y PDF en IndexedDB. La web y el programa portable usan bibliotecas separadas.
+Iris abre la biblioteca al iniciar. Las tarjetas muestran los escaneos creados, importados y recibidos, ordenados por el cambio más reciente. Busca por nombre o pulsa una miniatura para abrir el escaneo o ver sus páginas PDF. Usa **← Mis documentos** para regresar a la biblioteca.
+
+Cada instalación guarda sus páginas editables y PDF en su biblioteca local. Android, el navegador y el programa portable tienen bibliotecas independientes.
 
 Usa **JPG** debajo de una página para descargar esa imagen con su recorte, giro y acabado. El botón **Descargar JPG** descarga la imagen directamente en un documento de una sola página. Para varias páginas, **Descargar JPG (ZIP)** las reúne como JPG numerados. Extrae el ZIP para abrir las imágenes en tu visor de fotos o volver a agregarlas con **Importar fotos**.
 
